@@ -1,5 +1,7 @@
 # Flouteur d’image
 
+**Site en ligne : <https://real-astrg.github.io/Site-flouteur-de-photos/>**
+
 Un petit site pour **flouter ou pixeliser une image, ou seulement une partie de l’image**, directement dans le navigateur.
 
 **Vos images ne quittent jamais votre appareil** : aucun envoi, aucun serveur, aucun compte, aucun cookie, aucun outil de statistiques.
