@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flouteur d’image</title>
+<style>
+  :root {
+    --ink: #12263a;
+    --ink-2: #4b5e6e;
+    --wash: #dce3e8;
+    --panel: #f7f9fa;
+    --line: #c3ced6;
+    --accent: #2447f5;
+    --accent-ink: #ffffff;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e6edf2;
+      --ink-2: #9db0bf;
+      --wash: #0f1b26;
+      --panel: #16252f;
+      --line: #2b3f4e;
+      --accent: #7690ff;
+      --accent-ink: #0b1220;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    font: 15px/1.45 "Avenir Next", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--panel);
+  }
+  body.busy, body.busy * { cursor: progress !important; }
+
+  /* Barre du haut */
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  h1 {
+    margin: 0 auto 0 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .btn, select {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { background: var(--wash); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+  .btn:focus-visible, select:focus-visible, input[type="range"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Mise en page */
+  .layout {
+    display: grid;
+    grid-template-columns: 290px minmax(0, 1fr);
+    min-height: 0;
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 16px;
+    overflow: auto;
+    border-right: 1px solid var(--line);
+  }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .seg label { position: relative; display: block; }
+  .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .seg span {
+    display: block;
+    padding: 8px 10px;
+    text-align: center;
+    background: var(--panel);
+    cursor: pointer;
+  }
+  .seg input:checked + span { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -4px; }
+
+  .field { display: grid; gap: 6px; margin-top: 14px; }
+  .field:first-child { margin-top: 0; }
+  .field .head { display: flex; justify-content: space-between; gap: 8px; }
+  .field output { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+  .hint { margin: 0; color: var(--ink-2); font-size: 13px; }
+
+  .zoom { display: flex; align-items: center; gap: 6px; }
+  .zoom output { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
+  .status { margin: 0; min-height: 1.4em; font-size: 13px; color: var(--ink-2); }
+  .status.error { color: #c0392b; }
+  .panel .grow { margin-top: auto; }
+
+  /* Zone de travail */
+  .stage {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    padding: 16px;
+    overflow: auto;
+    background: var(--wash);
+  }
+  .drop {
+    margin: auto;
+    max-width: 440px;
+    padding: 32px 28px;
+    text-align: center;
+    border: 2px dashed var(--line);
+    border-radius: 12px;
+  }
+  .drop.over { border-color: var(--accent); }
+  .drop svg { width: 160px; height: 120px; }
+  .drop h2 { margin: 8px 0 4px; font-size: 20px; letter-spacing: -0.01em; }
+  .drop p { margin: 0 0 16px; color: var(--ink-2); }
+
+  .wrap {
+    position: relative;
+    margin: auto;
+    touch-action: none;
+    flex: none;
+    box-shadow: 0 0 0 1px var(--line);
+    background:
+      conic-gradient(#0000000f 25%, #0000 0 50%, #0000000f 0 75%, #0000 0) 0 0 / 16px 16px,
+      #ffffff;
+    cursor: crosshair;
+  }
+  .wrap.brush { cursor: none; }
+  .wrap canvas { display: block; width: 100%; height: 100%; }
+  .wrap #ov { position: absolute; inset: 0; pointer-events: none; }
+
+  /* Pied de page et explication */
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 18px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .foot a, .linklike {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .foot a:hover, .linklike:hover { color: var(--ink); }
+  .foot a:focus-visible, .linklike:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  dialog {
+    width: calc(100% - 32px);
+    max-width: 640px;
+    max-height: 86vh;
+    padding: 0;
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  dialog[open] { display: flex; flex-direction: column; }
+  dialog::backdrop { background: rgba(10, 20, 30, 0.55); }
+  .dlg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .dlg-head h2 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+  .dlg-body { padding: 4px 20px 20px; overflow: auto; }
+  .dlg-body h3 { margin: 18px 0 4px; font-size: 15px; }
+  .dlg-body p { margin: 0 0 8px; max-width: 68ch; }
+  .dlg-body a { color: var(--accent); }
+
+  @media (max-width: 760px) {
+    .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    .stage { order: 1; }
+    .panel { order: 2; max-height: 46vh; border-right: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <h1>Flouteur d’image</h1>
+  <button class="btn" id="openBtn" type="button">Ouvrir une image</button>
+  <button class="btn" id="undoBtn" type="button" title="Ctrl+Z" disabled>Annuler</button>
+  <button class="btn" id="redoBtn" type="button" title="Ctrl+Maj+Z" disabled>Rétablir</button>
+  <button class="btn" id="resetBtn" type="button" disabled>Image d’origine</button>
+  <label class="sr" style="display:contents">
+    <select id="format" aria-label="Format d’export">
+      <option value="image/png">PNG</option>
+      <option value="image/jpeg">JPEG</option>
+    </select>
+  </label>
+  <button class="btn" id="copyBtn" type="button" title="Ctrl+C" disabled>Copier</button>
+  <button class="btn primary" id="downloadBtn" type="button" disabled>Télécharger</button>
+  <input type="file" id="file" accept="image/*" hidden>
+</header>
+
+<main class="layout">
+  <aside class="panel" aria-label="Réglages">
+    <fieldset>
+      <legend>Zone à flouter</legend>
+      <div class="seg" role="radiogroup">
+        <label title="Touche B"><input type="radio" name="tool" value="brush" checked><span>Pinceau</span></label>
+        <label title="Touche R"><input type="radio" name="tool" value="rect"><span>Rectangle</span></label>
+        <label title="Touche E"><input type="radio" name="tool" value="ellipse"><span>Ellipse</span></label>
+        <label title="Touche T"><input type="radio" name="tool" value="all"><span>Image entière</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Effet</legend>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="mode" value="pixel" checked><span>Pixelisation</span></label>
+        <label><input type="radio" name="mode" value="blur"><span>Flou</span></label>
+      </div>
+
+      <div class="field">
+        <div class="head"><label for="amt" id="amtLabel">Taille des pixels</label><output id="amtOut" for="amt"></output></div>
+        <input type="range" id="amt" min="2" max="64" step="1" value="12">
+      </div>
+
+      <div class="field" id="brushRow">
+        <div class="head"><label for="bs">Taille du pinceau</label><output id="bsOut" for="bs"></output></div>
+        <input type="range" id="bs" min="4" max="300" step="1" value="60">
+        <p class="hint">Maintenez et glissez sur l’image.</p>
+      </div>
+
+      <div class="field" id="applyRow" hidden>
+        <button class="btn primary" id="applyAll" type="button" disabled>Appliquer à toute l’image</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Affichage</legend>
+      <div class="zoom">
+        <button class="btn" id="zoomOutBtn" type="button" aria-label="Dézoomer" title="Touche −">−</button>
+        <output id="zoomOut">100 %</output>
+        <button class="btn" id="zoomInBtn" type="button" aria-label="Zoomer" title="Touche +">+</button>
+        <button class="btn" id="zoomFitBtn" type="button" title="Touche 0">Ajuster</button>
+      </div>
+    </fieldset>
+
+    <div class="grow">
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <p class="hint">Raccourcis : B, R, E, T pour changer de zone ; [ et ] pour la taille du pinceau ; Ctrl+Z pour annuler. L’image reste sur votre appareil, rien n’est envoyé sur Internet.</p>
+    </div>
+  </aside>
+
+  <section class="stage" id="stage" aria-label="Image">
+    <div class="drop" id="drop">
+      <svg id="art" viewBox="0 0 160 120" aria-hidden="true"></svg>
+      <h2>Déposez une image ici</h2>
+      <p>ou collez-la avec Ctrl+V</p>
+      <button class="btn primary" id="pickBtn" type="button">Choisir un fichier</button>
+    </div>
+    <div class="wrap brush" id="wrap" hidden>
+      <canvas id="cv"></canvas>
+      <canvas id="ov"></canvas>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <button class="linklike" id="howBtn" type="button">Comment ça marche</button>
+  <a id="repoLink" href="#" target="_blank" rel="noopener" hidden>Code source sur GitHub</a>
+  <span>Vos images ne quittent jamais votre appareil.</span>
+</footer>
+
+<dialog id="how" aria-labelledby="howTitle">
+  <div class="dlg-head">
+    <h2 id="howTitle">Comment ça marche</h2>
+    <button class="btn" id="howClose" type="button">Fermer</button>
+  </div>
+  <div class="dlg-body">
+    <h3>Rien n’est envoyé sur Internet</h3>
+    <p>Quand vous ouvrez, déposez ou collez une image, le navigateur la lit directement depuis votre appareil et la dessine dans une zone de dessin (un « canvas »). Tous les calculs se font là, par votre navigateur. Il n’y a ni serveur qui reçoit l’image, ni compte, ni cookie, ni outil de statistiques, et la page n’utilise aucune bibliothèque externe.</p>
+    <p>Vous pouvez le vérifier : ouvrez les outils de développement de votre navigateur (touche F12), onglet « Réseau », puis floutez une image. Aucune requête n’apparaît.</p>
+
+    <h3>La pixelisation</h3>
+    <p>L’image est découpée en petits carrés de la taille choisie. Chaque carré est remplacé par la couleur moyenne des pixels qu’il contient.</p>
+
+    <h3>Le flou</h3>
+    <p>C’est un flou gaussien, obtenu en brouillant l’image trois fois de suite avec un flou « de boîte » (chaque pixel devient la moyenne de ses voisins). Plus l’intensité est élevée, plus le brouillage s’étend loin.</p>
+
+    <h3>Choisir la zone</h3>
+    <p>L’effet est d’abord calculé sur toute l’image en arrière-plan. Le pinceau, le rectangle ou l’ellipse ne font ensuite que révéler cette version floutée à l’endroit choisi. Le reste de l’image n’est pas touché. Chaque action peut être annulée.</p>
+
+    <h3>Copier ou télécharger</h3>
+    <p>L’image est exportée telle qu’elle apparaît à l’écran, dans sa taille d’origine (réduite seulement au-delà de 16 millions de pixels). Elle est ré-encodée à neuf : les métadonnées de la photo d’origine, comme la position GPS ou le modèle d’appareil, ne sont pas conservées.</p>
+
+    <h3>À savoir pour masquer des informations sensibles</h3>
+    <p>Un flou léger ou de petits pixels peuvent laisser deviner du texte ou un visage, et certains outils savent en récupérer une partie. Pour cacher une plaque, un nom ou un visage, choisissez une taille de pixels bien grande ou un flou fort, puis vérifiez le résultat avant de partager l’image.</p>
+
+    <p id="howRepo" hidden>Le code complet de cette page est public : <a id="howRepoLink" href="#" target="_blank" rel="noopener">voir le code source sur GitHub</a>.</p>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), drop = $('drop'), wrap = $('wrap');
+  const cv = $('cv'), ov = $('ov');
+  const ctx = cv.getContext('2d');
+  const octx = ov.getContext('2d');
+  const fileIn = $('file'), statusEl = $('status');
+  const undoBtn = $('undoBtn'), redoBtn = $('redoBtn'), resetBtn = $('resetBtn');
+  const dlBtn = $('downloadBtn'), copyBtn = $('copyBtn'), applyAll = $('applyAll'), fmt = $('format');
+  const amt = $('amt'), amtOut = $('amtOut'), amtLabel = $('amtLabel');
+  const bs = $('bs'), bsOut = $('bsOut');
+  const brushRow = $('brushRow'), applyRow = $('applyRow'), zoomOut = $('zoomOut');
+
+  const MAX_PIXELS = 16e6;
+  const TAU = Math.PI * 2;
+
+  let loaded = false, busy = false;
+  let W = 0, H = 0, baseName = 'image', originalCanvas = null;
+  let tool = 'brush', mode = 'pixel';
+  const amount = { pixel: 12, blur: 8 };
+  const ranges = { pixel: { min: 2, max: 64 }, blur: { min: 1, max: 40 } };
+  let brushSize = 60;
+  let zoom = 1, fitScale = 1;
+  let version = 0, cache = null;
+  let undoStack = [], redoStack = [], maxSteps = 20;
+  let hover = null, drag = null, stroke = null;
+  let warmTimer = 0;
+
+  /* ---------- Messages ---------- */
+  function say(msg, isError) {
+    statusEl.textContent = msg || '';
+    statusEl.classList.toggle('error', !!isError);
+  }
+  function setBusy(v) {
+    busy = v;
+    document.body.classList.toggle('busy', v);
+    if (v) say('Calcul en cours…');
+    else if (statusEl.textContent === 'Calcul en cours…') say('');
+  }
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  /* ---------- Chargement ---------- */
+  function loadBlob(blob, name) {
+    if (!blob || !blob.type || !blob.type.startsWith('image/')) {
+      say('Ce fichier n’est pas une image.', true);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); setImage(img, name); };
+    img.onerror = () => { URL.revokeObjectURL(url); say('Impossible de lire cette image.', true); };
+    img.src = url;
+  }
+
+  function setImage(img, name) {
+    let w = img.naturalWidth, h = img.naturalHeight, msg = '';
+    if (w * h > MAX_PIXELS) {
+      const k = Math.sqrt(MAX_PIXELS / (w * h));
+      w = Math.floor(w * k); h = Math.floor(h * k);
+      msg = 'Image réduite à ' + w + ' × ' + h + ' px pour rester fluide.';
+    }
+    W = w; H = h;
+    cv.width = ov.width = w;
+    cv.height = ov.height = h;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+
+    originalCanvas = document.createElement('canvas');
+    originalCanvas.width = w; originalCanvas.height = h;
+    originalCanvas.getContext('2d').drawImage(cv, 0, 0);
+
+    baseName = (name || 'image').replace(/\.[^.]+$/, '') || 'image';
+    undoStack = []; redoStack = []; cache = null; version++;
+    maxSteps = Math.max(3, Math.min(30, Math.floor(400e6 / (w * h * 4))));
+
+    const m = Math.max(w, h);
+    ranges.pixel = { min: 2, max: Math.max(64, Math.round(m / 10)) };
+    ranges.blur = { min: 1, max: Math.max(40, Math.round(m / 25)) };
+    amount.pixel = clamp(Math.round(m / 60), 6, ranges.pixel.max);
+    amount.blur = clamp(Math.round(m / 120), 4, ranges.blur.max);
+
+    loaded = true;
+    drop.hidden = true;
+    wrap.hidden = false;
+    zoom = 1;
+    syncUI();
+    layout();
+    say(msg);
+    warm();
+  }
+
+  /* ---------- Interface ---------- */
+  function syncUI() {
+    const r = ranges[mode];
+    amt.min = r.min; amt.max = r.max; amt.value = amount[mode];
+    amtOut.textContent = amount[mode] + ' px';
+    amtLabel.textContent = mode === 'pixel' ? 'Taille des pixels' : 'Intensité du flou';
+    bs.value = brushSize;
+    bsOut.textContent = brushSize + ' px';
+    brushRow.hidden = tool !== 'brush';
+    applyRow.hidden = tool !== 'all';
+    wrap.classList.toggle('brush', tool === 'brush');
+    undoBtn.disabled = !undoStack.length;
+    redoBtn.disabled = !redoStack.length;
+    resetBtn.disabled = !loaded;
+    dlBtn.disabled = !loaded;
+    copyBtn.disabled = !loaded;
+    applyAll.disabled = !loaded;
+  }
+
+  function layout() {
+    if (!loaded) return;
+    const cs = getComputedStyle(stage);
+    const aw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ah = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    fitScale = Math.max(0.01, Math.min(aw / W, ah / H, 3));
+    const s = fitScale * zoom;
+    wrap.style.width = Math.round(W * s) + 'px';
+    wrap.style.height = Math.round(H * s) + 'px';
+    zoomOut.textContent = Math.round(s * 100) + ' %';
+    drawOverlay();
+  }
+  new ResizeObserver(layout).observe(stage);
+
+  function zoomBy(f) { zoom = clamp(zoom * f, 0.25, 8); layout(); }
+
+  function setTool(t) {
+    tool = t;
+    const radio = document.querySelector('input[name="tool"][value="' + t + '"]');
+    if (radio) radio.checked = true;
+    drag = null;
+    syncUI(); drawOverlay(); warm();
+  }
+  function setMode(m) {
+    mode = m;
+    const radio = document.querySelector('input[name="mode"][value="' + m + '"]');
+    if (radio) radio.checked = true;
+    syncUI(); warm();
+  }
+
+  document.querySelectorAll('input[name="tool"]').forEach((r) =>
+    r.addEventListener('change', () => setTool(r.value)));
+  document.querySelectorAll('input[name="mode"]').forEach((r) =>
+    r.addEventListener('change', () => setMode(r.value)));
+
+  amt.addEventListener('input', () => {
+    amount[mode] = +amt.value;
+    amtOut.textContent = amount[mode] + ' px';
+    warm();
+  });
+  bs.addEventListener('input', () => {
+    brushSize = +bs.value;
+    bsOut.textContent = brushSize + ' px';
+    drawOverlay();
+  });
+
+  /* ---------- Effets ---------- */
+  function pixelate(src, n) {
+    const w = src.width, h = src.height, d = src.data;
+    const out = new ImageData(w, h), o = out.data;
+    n = Math.max(1, Math.round(n));
+    for (let by = 0; by < h; by += n) {
+      const ey = Math.min(by + n, h);
+      for (let bx = 0; bx < w; bx += n) {
+        const ex = Math.min(bx + n, w);
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let y = by; y < ey; y++) {
+          let i = (y * w + bx) * 4;
+          for (let x = bx; x < ex; x++, i += 4) {
+            const al = d[i + 3];
+            r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+          }
+        }
+        const cnt = (ex - bx) * (ey - by);
+        const R = a ? r / a : 0, G = a ? g / a : 0, B = a ? b / a : 0, A = a / cnt;
+        for (let y = by; y < ey; y++) {
+          let i = (y * w + bx) * 4;
+          for (let x = bx; x < ex; x++, i += 4) {
+            o[i] = R; o[i + 1] = G; o[i + 2] = B; o[i + 3] = A;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function boxSizes(sigma, n) {
+    const wIdeal = Math.sqrt((12 * sigma * sigma) / n + 1);
+    let wl = Math.floor(wIdeal);
+    if (wl % 2 === 0) wl--;
+    const wu = wl + 2;
+    const m = Math.round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4));
+    const sizes = [];
+    for (let i = 0; i < n; i++) sizes.push(i < m ? wl : wu);
+    return sizes;
+  }
+
+  function boxH(src, dst, w, h, r) {
+    const inv = 1 / (2 * r + 1);
+    for (let y = 0; y < h; y++) {
+      const row = y * w * 4;
+      for (let c = 0; c < 4; c++) {
+        let sum = 0;
+        for (let k = -r; k <= r; k++) sum += src[row + clamp(k, 0, w - 1) * 4 + c];
+        for (let x = 0; x < w; x++) {
+          dst[row + x * 4 + c] = sum * inv;
+          sum += src[row + Math.min(x + 1 + r, w - 1) * 4 + c] - src[row + Math.max(x - r, 0) * 4 + c];
+        }
+      }
+    }
+  }
+
+  function boxV(src, dst, w, h, r) {
+    const inv = 1 / (2 * r + 1), stride = w * 4;
+    const sums = new Float32Array(stride);
+    for (let k = -r; k <= r; k++) {
+      const row = clamp(k, 0, h - 1) * stride;
+      for (let i = 0; i < stride; i++) sums[i] += src[row + i];
+    }
+    for (let y = 0; y < h; y++) {
+      const o = y * stride;
+      for (let i = 0; i < stride; i++) dst[o + i] = sums[i] * inv;
+      const add = Math.min(y + 1 + r, h - 1) * stride, rem = Math.max(y - r, 0) * stride;
+      for (let i = 0; i < stride; i++) sums[i] += src[add + i] - src[rem + i];
+    }
+  }
+
+  function gaussBlur(src, sigma) {
+    const w = src.width, h = src.height;
+    const out = new ImageData(new Uint8ClampedArray(src.data), w, h);
+    if (sigma < 0.5) return out;
+    const a = out.data, b = new Uint8ClampedArray(a.length);
+    let alpha = false;
+    for (let i = 3; i < a.length; i += 4) if (a[i] !== 255) { alpha = true; break; }
+    if (alpha) {
+      for (let i = 0; i < a.length; i += 4) {
+        const f = a[i + 3] / 255;
+        a[i] *= f; a[i + 1] *= f; a[i + 2] *= f;
+      }
+    }
+    for (const size of boxSizes(sigma, 3)) {
+      const r = (size - 1) >> 1;
+      if (r < 1) continue;
+      boxH(a, b, w, h, r);
+      boxV(b, a, w, h, r);
+    }
+    if (alpha) {
+      for (let i = 0; i < a.length; i += 4) {
+        const al = a[i + 3];
+        if (al > 0) {
+          const f = 255 / al;
+          a[i] *= f; a[i + 1] *= f; a[i + 2] *= f;
+        }
+      }
+    }
+    return out;
+  }
+
+  function getEffect() {
+    const key = version + '|' + mode + '|' + amount[mode];
+    if (cache && cache.key === key) return cache;
+    const src = ctx.getImageData(0, 0, W, H);
+    const res = mode === 'pixel' ? pixelate(src, amount.pixel) : gaussBlur(src, amount.blur);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    c.getContext('2d').putImageData(res, 0, 0);
+    cache = { key, src, effect: c };
+    return cache;
+  }
+
+  // Prépare l’effet en arrière-plan pour que le pinceau réagisse instantanément.
+  function warm() {
+    clearTimeout(warmTimer);
+    if (!loaded || tool !== 'brush') return;
+    warmTimer = setTimeout(() => {
+      if (!stroke && !busy) { try { getEffect(); } catch (e) { /* ignoré */ } }
+    }, 250);
+  }
+
+  /* ---------- Historique ---------- */
+  function pushUndo(img) {
+    undoStack.push(img);
+    if (undoStack.length > maxSteps) undoStack.shift();
+    redoStack = [];
+    syncUI();
+  }
+  function undo() {
+    if (!loaded || busy || stroke || !undoStack.length) return;
+    redoStack.push(ctx.getImageData(0, 0, W, H));
+    ctx.putImageData(undoStack.pop(), 0, 0);
+    version++; syncUI(); warm();
+  }
+  function redo() {
+    if (!loaded || busy || stroke || !redoStack.length) return;
+    undoStack.push(ctx.getImageData(0, 0, W, H));
+    ctx.putImageData(redoStack.pop(), 0, 0);
+    version++; syncUI(); warm();
+  }
+  function resetToOriginal() {
+    if (!loaded || busy || stroke) return;
+    pushUndo(ctx.getImageData(0, 0, W, H));
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(originalCanvas, 0, 0);
+    version++; syncUI(); warm();
+  }
+  undoBtn.addEventListener('click', undo);
+  redoBtn.addEventListener('click', redo);
+  resetBtn.addEventListener('click', resetToOriginal);
+
+  /* ---------- Application des effets ---------- */
+  async function applyShape(pathFn) {
+    if (busy || !loaded) return;
+    setBusy(true);
+    await nextFrame();
+    try {
+      const c = getEffect();
+      pushUndo(c.src);
+      ctx.save();
+      ctx.beginPath();
+      pathFn(ctx);
+      ctx.clip();
+      ctx.drawImage(c.effect, 0, 0);
+      ctx.restore();
+      version++;
+    } catch (err) {
+      say('Une erreur est survenue : ' + err.message, true);
+    } finally {
+      setBusy(false);
+      syncUI();
+      warm();
+    }
+  }
+  applyAll.addEventListener('click', () => applyShape((c) => c.rect(0, 0, W, H)));
+
+  function screenScale() {
+    const r = cv.getBoundingClientRect();
+    return r.width ? W / r.width : 1;
+  }
+  function toImg(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
+  }
+  const clampPt = (p) => ({ x: clamp(p.x, 0, W), y: clamp(p.y, 0, H) });
+
+  function brushStart(p) {
+    const c = getEffect();
+    pushUndo(c.src);
+    stroke = { c, last: p };
+    paintSeg(p, p);
+  }
+  function paintSeg(a, b) {
+    const r = (brushSize * screenScale()) / 2;
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const steps = Math.max(1, Math.ceil(dist / Math.max(1, r / 2)));
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, TAU);
+    }
+    ctx.clip();
+    const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x) - r - 1));
+    const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y) - r - 1));
+    const x1 = Math.min(W, Math.ceil(Math.max(a.x, b.x) + r + 1));
+    const y1 = Math.min(H, Math.ceil(Math.max(a.y, b.y) + r + 1));
+    if (x1 > x0 && y1 > y0) {
+      ctx.drawImage(stroke.c.effect, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+    }
+    ctx.restore();
+  }
+  function brushEnd() {
+    stroke = null;
+    version++;
+    syncUI();
+    warm();
+  }
+
+  function dragRect(d) {
+    const x = Math.min(d.a.x, d.b.x), y = Math.min(d.a.y, d.b.y);
+    return { x, y, w: Math.abs(d.a.x - d.b.x), h: Math.abs(d.a.y - d.b.y) };
+  }
+  function shapePath(c, t, r) {
+    if (t === 'rect') c.rect(r.x, r.y, r.w, r.h);
+    else c.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, TAU);
+  }
+
+  /* ---------- Souris, doigt, stylet ---------- */
+  wrap.addEventListener('pointerdown', (e) => {
+    if (!loaded || busy || e.button > 0) return;
+    e.preventDefault();
+    wrap.setPointerCapture(e.pointerId);
+    const p = toImg(e);
+    hover = p;
+    if (tool === 'brush') brushStart(p);
+    else if (tool === 'rect' || tool === 'ellipse') { const q = clampPt(p); drag = { a: q, b: q }; }
+    drawOverlay();
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (!loaded) return;
+    const p = toImg(e);
+    hover = p;
+    if (stroke) { paintSeg(stroke.last, p); stroke.last = p; }
+    else if (drag) drag.b = clampPt(p);
+    drawOverlay();
+  });
+  function endPointer(e, cancelled) {
+    if (stroke) brushEnd();
+    else if (drag) {
+      const d = drag; drag = null;
+      const r = dragRect(d), t = tool;
+      if (!cancelled && r.w > 2 && r.h > 2) applyShape((c) => shapePath(c, t, r));
+    }
+    if (e.pointerType !== 'mouse') hover = null;
+    drawOverlay();
+  }
+  wrap.addEventListener('pointerup', (e) => endPointer(e, false));
+  wrap.addEventListener('pointercancel', (e) => endPointer(e, true));
+  wrap.addEventListener('pointerleave', () => {
+    if (!stroke && !drag) { hover = null; drawOverlay(); }
+  });
+
+  function drawOverlay() {
+    octx.clearRect(0, 0, W, H);
+    if (!loaded) return;
+    const s = screenScale();
+    const outline = (build) => {
+      octx.lineWidth = 3 * s; octx.strokeStyle = '#ffffff'; build(); octx.stroke();
+      octx.lineWidth = 1.25 * s; octx.strokeStyle = '#12263a'; build(); octx.stroke();
+    };
+    if (tool === 'brush' && hover) {
+      const r = (brushSize * s) / 2;
+      outline(() => { octx.beginPath(); octx.arc(hover.x, hover.y, r, 0, TAU); });
+    }
+    if (drag) {
+      const r = dragRect(drag);
+      octx.beginPath(); shapePath(octx, tool, r);
+      octx.fillStyle = 'rgba(36, 71, 245, 0.16)'; octx.fill();
+      octx.setLineDash([6 * s, 4 * s]);
+      outline(() => { octx.beginPath(); shapePath(octx, tool, r); });
+      octx.setLineDash([]);
+    }
+  }
+
+  /* ---------- Fichiers : ouvrir, déposer, coller, exporter ---------- */
+  $('openBtn').addEventListener('click', () => fileIn.click());
+  $('pickBtn').addEventListener('click', () => fileIn.click());
+  fileIn.addEventListener('change', () => {
+    const f = fileIn.files && fileIn.files[0];
+    if (f) loadBlob(f, f.name);
+    fileIn.value = '';
+  });
+
+  stage.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  stage.addEventListener('dragleave', () => drop.classList.remove('over'));
+  stage.addEventListener('drop', (e) => {
+    e.preventDefault();
+    drop.classList.remove('over');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadBlob(f, f.name);
+  });
+  document.addEventListener('paste', (e) => {
+    const items = e.clipboardData ? [...e.clipboardData.files] : [];
+    const f = items.find((x) => x.type.startsWith('image/'));
+    if (f) { e.preventDefault(); loadBlob(f, f.name && f.name !== 'image.png' ? f.name : 'image-collee'); }
+  });
+
+  dlBtn.addEventListener('click', () => {
+    if (!loaded) return;
+    const type = fmt.value;
+    let src = cv;
+    if (type === 'image/jpeg') {
+      src = document.createElement('canvas');
+      src.width = W; src.height = H;
+      const t = src.getContext('2d');
+      t.fillStyle = '#ffffff'; t.fillRect(0, 0, W, H);
+      t.drawImage(cv, 0, 0);
+    }
+    src.toBlob((blob) => {
+      if (!blob) { say('L’export a échoué.', true); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = baseName + '-flou.' + (type === 'image/png' ? 'png' : 'jpg');
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      say('Image enregistrée.');
+    }, type, 0.92);
+  });
+
+  async function copyImage() {
+    if (!loaded) return;
+    if (!navigator.clipboard || !window.ClipboardItem) {
+      say('Ce navigateur ne permet pas de copier une image. Utilisez Télécharger.', true);
+      return;
+    }
+    try {
+      // Le Blob est fourni sous forme de promesse pour rester compatible avec Safari.
+      const blob = new Promise((res, rej) =>
+        cv.toBlob((b) => (b ? res(b) : rej(new Error('export impossible'))), 'image/png'));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      say('Image copiée dans le presse-papiers.');
+    } catch (err) {
+      say('Copie impossible (' + err.message + '). Utilisez Télécharger.', true);
+    }
+  }
+  copyBtn.addEventListener('click', copyImage);
+
+  /* ---------- Zoom et clavier ---------- */
+  $('zoomInBtn').addEventListener('click', () => zoomBy(1.25));
+  $('zoomOutBtn').addEventListener('click', () => zoomBy(0.8));
+  $('zoomFitBtn').addEventListener('click', () => { zoom = 1; layout(); });
+
+  document.addEventListener('keydown', (e) => {
+    if (how.open) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (mod && k === 'y') { e.preventDefault(); redo(); return; }
+    if (mod && k === 'c' && loaded && !String(window.getSelection())) { e.preventDefault(); copyImage(); return; }
+    if (mod || e.altKey || !loaded) return;
+    if (e.target && e.target.tagName === 'SELECT') return;
+    if (k === 'b') setTool('brush');
+    else if (k === 'r') setTool('rect');
+    else if (k === 'e') setTool('ellipse');
+    else if (k === 't') setTool('all');
+    else if (e.key === '[') { brushSize = clamp(brushSize - 10, 4, 300); syncUI(); drawOverlay(); }
+    else if (e.key === ']') { brushSize = clamp(brushSize + 10, 4, 300); syncUI(); drawOverlay(); }
+    else if (e.key === '+' || e.key === '=') zoomBy(1.25);
+    else if (e.key === '-') zoomBy(0.8);
+    else if (e.key === '0') { zoom = 1; layout(); }
+  });
+
+  /* ---------- Comment ça marche + lien vers le dépôt ---------- */
+  // Renseignez l’adresse de votre dépôt (par ex. 'https://github.com/votre-compte/votre-depot')
+  // pour afficher le lien « Code source » en bas de page et dans l’explication.
+  const REPO_URL = '';
+
+  const how = $('how');
+  $('howBtn').addEventListener('click', () => how.showModal());
+  $('howClose').addEventListener('click', () => how.close());
+  how.addEventListener('click', (e) => { if (e.target === how) how.close(); });
+  if (REPO_URL) {
+    const repoLink = $('repoLink');
+    repoLink.href = REPO_URL; repoLink.hidden = false;
+    $('howRepoLink').href = REPO_URL; $('howRepo').hidden = false;
+  }
+
+  /* ---------- Illustration de l’écran d’accueil ---------- */
+  (function art() {
+    const svg = $('art'), ns = 'http://www.w3.org/2000/svg';
+    const cx = 80, cy = 60, R = 46, n = 12;
+    const half = document.createElementNS(ns, 'path');
+    half.setAttribute('d', 'M' + cx + ' ' + (cy - R) + ' A' + R + ' ' + R + ' 0 0 0 ' + cx + ' ' + (cy + R) + ' Z');
+    half.setAttribute('fill', 'var(--accent)');
+    svg.appendChild(half);
+    for (let y = cy - R; y < cy + R; y += n) {
+      for (let x = cx; x < cx + R; x += n) {
+        const d = Math.hypot(x + n / 2 - cx, y + n / 2 - cy);
+        if (d >= R) continue;
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', x + 0.5); rect.setAttribute('y', y + 0.5);
+        rect.setAttribute('width', n - 1); rect.setAttribute('height', n - 1);
+        rect.setAttribute('fill', 'var(--accent)');
+        rect.setAttribute('opacity', (1 - 0.6 * (d / R)).toFixed(2));
+        svg.appendChild(rect);
+      }
+    }
+  })();
+
+  syncUI();
+})();
+</script>
+</body>
+</html>
