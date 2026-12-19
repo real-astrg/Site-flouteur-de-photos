@@ -106,6 +106,7 @@
     overflow: hidden;
   }
   .seg label { position: relative; display: block; }
+  .seg label.wide { grid-column: 1 / -1; }
   .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
   .seg span {
     display: block;
@@ -251,7 +252,8 @@
         <label title="Touche B"><input type="radio" name="tool" value="brush" checked><span>Pinceau</span></label>
         <label title="Touche R"><input type="radio" name="tool" value="rect"><span>Rectangle</span></label>
         <label title="Touche E"><input type="radio" name="tool" value="ellipse"><span>Ellipse</span></label>
-        <label title="Touche T"><input type="radio" name="tool" value="all"><span>Image entière</span></label>
+        <label title="Touche L"><input type="radio" name="tool" value="lasso"><span>Lasso</span></label>
+        <label class="wide" title="Touche T"><input type="radio" name="tool" value="all"><span>Image entière</span></label>
       </div>
     </fieldset>
 
@@ -270,6 +272,11 @@
       <div class="field" id="brushRow">
         <div class="head"><label for="bs">Taille du pinceau</label><output id="bsOut" for="bs"></output></div>
         <input type="range" id="bs" min="4" max="300" step="1" value="60">
+      </div>
+
+      <div class="field" id="softRow">
+        <div class="head"><label for="soft">Douceur des bords</label><output id="softOut" for="soft"></output></div>
+        <input type="range" id="soft" min="0" max="100" step="1" value="25">
         <p class="hint">Maintenez et glissez sur l’image.</p>
       </div>
 
@@ -290,7 +297,7 @@
 
     <div class="grow">
       <p class="status" id="status" role="status" aria-live="polite"></p>
-      <p class="hint">Raccourcis : B, R, E, T pour changer de zone ; [ et ] pour la taille du pinceau ; Ctrl+Z pour annuler. L’image reste sur votre appareil, rien n’est envoyé sur Internet.</p>
+      <p class="hint">Raccourcis : B, R, E, L, T pour changer de zone ; [ et ] pour la taille du pinceau ; Ctrl+Z pour annuler. L’image reste sur votre appareil, rien n’est envoyé sur Internet.</p>
     </div>
   </aside>
 
@@ -331,7 +338,7 @@
     <p>C’est un flou gaussien, obtenu en brouillant l’image trois fois de suite avec un flou « de boîte » (chaque pixel devient la moyenne de ses voisins). Plus l’intensité est élevée, plus le brouillage s’étend loin.</p>
 
     <h3>Choisir la zone</h3>
-    <p>L’effet est d’abord calculé sur toute l’image en arrière-plan. Le pinceau, le rectangle ou l’ellipse ne font ensuite que révéler cette version floutée à l’endroit choisi. Le reste de l’image n’est pas touché. Chaque action peut être annulée.</p>
+    <p>L’effet est d’abord calculé sur toute l’image en arrière-plan. Le pinceau, le rectangle, l’ellipse ou le lasso ne font ensuite que révéler cette version floutée à l’endroit choisi. Le reste de l’image n’est pas touché. Chaque action peut être annulée.</p>
 
     <h3>Copier ou télécharger</h3>
     <p>L’image est exportée telle qu’elle apparaît à l’écran, dans sa taille d’origine (réduite seulement au-delà de 16 millions de pixels). Elle est ré-encodée à neuf : les métadonnées de la photo d’origine, comme la position GPS ou le modèle d’appareil, ne sont pas conservées.</p>
@@ -350,12 +357,16 @@
   const cv = $('cv'), ov = $('ov');
   const ctx = cv.getContext('2d');
   const octx = ov.getContext('2d');
+  // Calques de travail du pinceau (masque, copie avant coup de pinceau, zone temporaire)
+  const maskCv = document.createElement('canvas'), baseCv = document.createElement('canvas'), tmpCv = document.createElement('canvas');
+  const mctx = maskCv.getContext('2d'), bctx = baseCv.getContext('2d'), tctx = tmpCv.getContext('2d');
   const fileIn = $('file'), statusEl = $('status');
   const undoBtn = $('undoBtn'), redoBtn = $('redoBtn'), resetBtn = $('resetBtn');
   const dlBtn = $('downloadBtn'), copyBtn = $('copyBtn'), applyAll = $('applyAll'), fmt = $('format');
   const amt = $('amt'), amtOut = $('amtOut'), amtLabel = $('amtLabel');
   const bs = $('bs'), bsOut = $('bsOut');
-  const brushRow = $('brushRow'), applyRow = $('applyRow'), zoomOut = $('zoomOut');
+  const brushRow = $('brushRow'), softRow = $('softRow'), applyRow = $('applyRow'), zoomOut = $('zoomOut');
+  const soft = $('soft'), softOut = $('softOut');
 
   const MAX_PIXELS = 16e6;
   const TAU = Math.PI * 2;
@@ -366,10 +377,11 @@
   const amount = { pixel: 12, blur: 8 };
   const ranges = { pixel: { min: 2, max: 64 }, blur: { min: 1, max: 40 } };
   let brushSize = 60;
+  let softness = 25;
   let zoom = 1, fitScale = 1;
   let version = 0, cache = null;
   let undoStack = [], redoStack = [], maxSteps = 20;
-  let hover = null, drag = null, stroke = null;
+  let hover = null, drag = null, stroke = null, lasso = null;
   let warmTimer = 0;
 
   /* ---------- Messages ---------- */
@@ -407,8 +419,8 @@
       msg = 'Image réduite à ' + w + ' × ' + h + ' px pour rester fluide.';
     }
     W = w; H = h;
-    cv.width = ov.width = w;
-    cv.height = ov.height = h;
+    cv.width = ov.width = maskCv.width = baseCv.width = w;
+    cv.height = ov.height = maskCv.height = baseCv.height = h;
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
 
@@ -444,7 +456,10 @@
     amtLabel.textContent = mode === 'pixel' ? 'Taille des pixels' : 'Intensité du flou';
     bs.value = brushSize;
     bsOut.textContent = brushSize + ' px';
+    soft.value = softness;
+    softOut.textContent = softness + ' %';
     brushRow.hidden = tool !== 'brush';
+    softRow.hidden = tool !== 'brush';
     applyRow.hidden = tool !== 'all';
     wrap.classList.toggle('brush', tool === 'brush');
     undoBtn.disabled = !undoStack.length;
@@ -475,7 +490,7 @@
     tool = t;
     const radio = document.querySelector('input[name="tool"][value="' + t + '"]');
     if (radio) radio.checked = true;
-    drag = null;
+    drag = null; lasso = null;
     syncUI(); drawOverlay(); warm();
   }
   function setMode(m) {
@@ -498,6 +513,11 @@
   bs.addEventListener('input', () => {
     brushSize = +bs.value;
     bsOut.textContent = brushSize + ' px';
+    drawOverlay();
+  });
+  soft.addEventListener('input', () => {
+    softness = +soft.value;
+    softOut.textContent = softness + ' %';
     drawOverlay();
   });
 
@@ -692,30 +712,56 @@
   function brushStart(p) {
     const c = getEffect();
     pushUndo(c.src);
+    mctx.clearRect(0, 0, W, H);
+    bctx.clearRect(0, 0, W, H);
+    bctx.drawImage(cv, 0, 0);
     stroke = { c, last: p };
     paintSeg(p, p);
   }
+  function stamp(x, y, r, hard) {
+    mctx.beginPath();
+    mctx.arc(x, y, r, 0, TAU);
+    if (hard >= 0.99) {
+      mctx.fillStyle = '#000';
+    } else {
+      const g = mctx.createRadialGradient(x, y, r * hard, x, y, r);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      mctx.fillStyle = g;
+    }
+    mctx.fill();
+  }
   function paintSeg(a, b) {
     const r = (brushSize * screenScale()) / 2;
+    const hard = 1 - softness / 100;
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    const steps = Math.max(1, Math.ceil(dist / Math.max(1, r / 2)));
-    ctx.save();
-    ctx.beginPath();
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
-      ctx.moveTo(x + r, y);
-      ctx.arc(x, y, r, 0, TAU);
+    if (dist === 0) {
+      stamp(a.x, a.y, r, hard);
+    } else {
+      const spacing = Math.max(1, r * (hard >= 0.99 ? 0.5 : 0.3));
+      const steps = Math.ceil(dist / spacing);
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        stamp(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, r, hard);
+      }
     }
-    ctx.clip();
     const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x) - r - 1));
     const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y) - r - 1));
     const x1 = Math.min(W, Math.ceil(Math.max(a.x, b.x) + r + 1));
     const y1 = Math.min(H, Math.ceil(Math.max(a.y, b.y) + r + 1));
-    if (x1 > x0 && y1 > y0) {
-      ctx.drawImage(stroke.c.effect, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
-    }
-    ctx.restore();
+    const w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0) return;
+    if (tmpCv.width < w) tmpCv.width = w;
+    if (tmpCv.height < h) tmpCv.height = h;
+    // effet × masque, puis recomposé sur l’image d’avant le coup de pinceau
+    tctx.globalCompositeOperation = 'source-over';
+    tctx.clearRect(0, 0, w, h);
+    tctx.drawImage(stroke.c.effect, x0, y0, w, h, 0, 0, w, h);
+    tctx.globalCompositeOperation = 'destination-in';
+    tctx.drawImage(maskCv, x0, y0, w, h, 0, 0, w, h);
+    ctx.clearRect(x0, y0, w, h);
+    ctx.drawImage(baseCv, x0, y0, w, h, x0, y0, w, h);
+    ctx.drawImage(tmpCv, 0, 0, w, h, x0, y0, w, h);
   }
   function brushEnd() {
     stroke = null;
@@ -734,6 +780,12 @@
   }
 
   /* ---------- Souris, doigt, stylet ---------- */
+  function lassoPath(c, pts) {
+    c.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+    c.closePath();
+  }
+
   wrap.addEventListener('pointerdown', (e) => {
     if (!loaded || busy || e.button > 0) return;
     e.preventDefault();
@@ -742,6 +794,7 @@
     hover = p;
     if (tool === 'brush') brushStart(p);
     else if (tool === 'rect' || tool === 'ellipse') { const q = clampPt(p); drag = { a: q, b: q }; }
+    else if (tool === 'lasso') lasso = { pts: [clampPt(p)] };
     drawOverlay();
   });
   wrap.addEventListener('pointermove', (e) => {
@@ -750,6 +803,10 @@
     hover = p;
     if (stroke) { paintSeg(stroke.last, p); stroke.last = p; }
     else if (drag) drag.b = clampPt(p);
+    else if (lasso) {
+      const q = clampPt(p), l = lasso.pts[lasso.pts.length - 1];
+      if (Math.hypot(q.x - l.x, q.y - l.y) >= 2 * screenScale()) lasso.pts.push(q);
+    }
     drawOverlay();
   });
   function endPointer(e, cancelled) {
@@ -758,6 +815,13 @@
       const d = drag; drag = null;
       const r = dragRect(d), t = tool;
       if (!cancelled && r.w > 2 && r.h > 2) applyShape((c) => shapePath(c, t, r));
+    } else if (lasso) {
+      const pts = lasso.pts; lasso = null;
+      if (!cancelled && pts.length >= 3) {
+        const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+        const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
+        if (bw > 2 && bh > 2) applyShape((c) => lassoPath(c, pts));
+      }
     }
     if (e.pointerType !== 'mouse') hover = null;
     drawOverlay();
@@ -765,7 +829,7 @@
   wrap.addEventListener('pointerup', (e) => endPointer(e, false));
   wrap.addEventListener('pointercancel', (e) => endPointer(e, true));
   wrap.addEventListener('pointerleave', () => {
-    if (!stroke && !drag) { hover = null; drawOverlay(); }
+    if (!stroke && !drag && !lasso) { hover = null; drawOverlay(); }
   });
 
   function drawOverlay() {
@@ -777,8 +841,14 @@
       octx.lineWidth = 1.25 * s; octx.strokeStyle = '#12263a'; build(); octx.stroke();
     };
     if (tool === 'brush' && hover) {
-      const r = (brushSize * s) / 2;
+      const r = (brushSize * s) / 2, hard = 1 - softness / 100;
       outline(() => { octx.beginPath(); octx.arc(hover.x, hover.y, r, 0, TAU); });
+      if (hard < 0.99) {
+        octx.setLineDash([4 * s, 4 * s]);
+        octx.lineWidth = 1 * s; octx.strokeStyle = 'rgba(255,255,255,0.95)';
+        octx.beginPath(); octx.arc(hover.x, hover.y, r * hard, 0, TAU); octx.stroke();
+        octx.setLineDash([]);
+      }
     }
     if (drag) {
       const r = dragRect(drag);
@@ -786,6 +856,13 @@
       octx.fillStyle = 'rgba(36, 71, 245, 0.16)'; octx.fill();
       octx.setLineDash([6 * s, 4 * s]);
       outline(() => { octx.beginPath(); shapePath(octx, tool, r); });
+      octx.setLineDash([]);
+    }
+    if (lasso && lasso.pts.length > 1) {
+      octx.beginPath(); lassoPath(octx, lasso.pts);
+      octx.fillStyle = 'rgba(36, 71, 245, 0.16)'; octx.fill();
+      octx.setLineDash([6 * s, 4 * s]);
+      outline(() => { octx.beginPath(); lassoPath(octx, lasso.pts); });
       octx.setLineDash([]);
     }
   }
@@ -872,6 +949,7 @@
     if (k === 'b') setTool('brush');
     else if (k === 'r') setTool('rect');
     else if (k === 'e') setTool('ellipse');
+    else if (k === 'l') setTool('lasso');
     else if (k === 't') setTool('all');
     else if (e.key === '[') { brushSize = clamp(brushSize - 10, 4, 300); syncUI(); drawOverlay(); }
     else if (e.key === ']') { brushSize = clamp(brushSize + 10, 4, 300); syncUI(); drawOverlay(); }
@@ -883,7 +961,7 @@
   /* ---------- Comment ça marche + lien vers le dépôt ---------- */
   // Renseignez l’adresse de votre dépôt (par ex. 'https://github.com/votre-compte/votre-depot')
   // pour afficher le lien « Code source » en bas de page et dans l’explication.
-  const REPO_URL = '';
+  const REPO_URL = 'https://github.com/real-astrg/Site-flouteur-de-photos';
 
   const how = $('how');
   $('howBtn').addEventListener('click', () => how.showModal());
