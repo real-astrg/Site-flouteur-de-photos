@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flouteur d’image</title>
+<meta name="theme-color" content="#12263a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
   :root {
     --ink: #12263a;
@@ -107,6 +111,10 @@
   }
   .seg label { position: relative; display: block; }
   .seg label.wide { grid-column: 1 / -1; }
+  .btn.block { display: block; width: 100%; margin-top: 10px; }
+  .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  input[type="color"] { width: 100%; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: transparent; cursor: pointer; }
   .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
   .seg span {
     display: block;
@@ -165,6 +173,14 @@
     cursor: crosshair;
   }
   .wrap.brush { cursor: none; }
+  .wrap.pan { cursor: grab; }
+  .wrap.panning { cursor: grabbing; }
+  .badge {
+    position: absolute; top: 8px; left: 8px; z-index: 2;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--ink); color: var(--panel); font-size: 13px; font-weight: 600;
+    pointer-events: none;
+  }
   .wrap canvas { display: block; width: 100%; height: 100%; }
   .wrap #ov { position: absolute; inset: 0; pointer-events: none; }
 
@@ -250,11 +266,13 @@
       <legend>Zone à flouter</legend>
       <div class="seg" role="radiogroup">
         <label title="Touche B"><input type="radio" name="tool" value="brush" checked><span>Pinceau</span></label>
+        <label title="Touche G : remet l’image d’origine"><input type="radio" name="tool" value="eraser"><span>Gomme</span></label>
         <label title="Touche R"><input type="radio" name="tool" value="rect"><span>Rectangle</span></label>
         <label title="Touche E"><input type="radio" name="tool" value="ellipse"><span>Ellipse</span></label>
         <label title="Touche L"><input type="radio" name="tool" value="lasso"><span>Lasso</span></label>
-        <label class="wide" title="Touche T"><input type="radio" name="tool" value="all"><span>Image entière</span></label>
+        <label title="Touche T"><input type="radio" name="tool" value="all"><span>Image entière</span></label>
       </div>
+      <button class="btn block" id="facesBtn" type="button" disabled>Détecter les visages</button>
     </fieldset>
 
     <fieldset>
@@ -262,11 +280,17 @@
       <div class="seg" role="radiogroup">
         <label><input type="radio" name="mode" value="pixel" checked><span>Pixelisation</span></label>
         <label><input type="radio" name="mode" value="blur"><span>Flou</span></label>
+        <label class="wide"><input type="radio" name="mode" value="fill"><span>Aplat de couleur</span></label>
       </div>
 
-      <div class="field">
+      <div class="field" id="amtRow">
         <div class="head"><label for="amt" id="amtLabel">Taille des pixels</label><output id="amtOut" for="amt"></output></div>
         <input type="range" id="amt" min="2" max="64" step="1" value="12">
+      </div>
+
+      <div class="field" id="colorRow" hidden>
+        <div class="head"><label for="fillColor">Couleur de l’aplat</label></div>
+        <input type="color" id="fillColor" value="#000000">
       </div>
 
       <div class="field" id="brushRow">
@@ -278,6 +302,10 @@
         <div class="head"><label for="soft">Douceur des bords</label><output id="softOut" for="soft"></output></div>
         <input type="range" id="soft" min="0" max="100" step="1" value="25">
         <p class="hint">Maintenez et glissez sur l’image.</p>
+      </div>
+
+      <div class="field" id="invRow" hidden>
+        <label class="check"><input type="checkbox" id="invert"> Appliquer à tout sauf la zone</label>
       </div>
 
       <div class="field" id="applyRow" hidden>
@@ -293,11 +321,13 @@
         <button class="btn" id="zoomInBtn" type="button" aria-label="Zoomer" title="Touche +">+</button>
         <button class="btn" id="zoomFitBtn" type="button" title="Touche 0">Ajuster</button>
       </div>
+      <button class="btn block" id="compareBtn" type="button" title="Maintenir enfoncé (touche O)" disabled>Voir l’original (maintenir)</button>
+      <p class="hint" style="margin-top:8px">Molette : zoom. Espace + glisser, ou bouton du milieu : déplacer. Sur écran tactile : pincer et glisser à deux doigts.</p>
     </fieldset>
 
     <div class="grow">
       <p class="status" id="status" role="status" aria-live="polite"></p>
-      <p class="hint">Raccourcis : B, R, E, L, T pour changer de zone ; [ et ] pour la taille du pinceau ; Ctrl+Z pour annuler. L’image reste sur votre appareil, rien n’est envoyé sur Internet.</p>
+      <p class="hint">Raccourcis : B, G, R, E, L, T pour changer de zone ; O pour voir l’original ; [ et ] pour la taille du pinceau ; Ctrl+Z pour annuler. L’image reste sur votre appareil, rien n’est envoyé sur Internet.</p>
     </div>
   </aside>
 
@@ -311,6 +341,7 @@
     <div class="wrap brush" id="wrap" hidden>
       <canvas id="cv"></canvas>
       <canvas id="ov"></canvas>
+      <div class="badge" id="badge" hidden>Original</div>
     </div>
   </section>
 </main>
@@ -318,6 +349,7 @@
 <footer class="foot">
   <button class="linklike" id="howBtn" type="button">Comment ça marche</button>
   <a id="repoLink" href="#" target="_blank" rel="noopener" hidden>Code source sur GitHub</a>
+  <button class="linklike" id="installBtn" type="button" hidden>Installer l’application</button>
   <span>Vos images ne quittent jamais votre appareil.</span>
 </footer>
 
@@ -328,7 +360,7 @@
   </div>
   <div class="dlg-body">
     <h3>Rien n’est envoyé sur Internet</h3>
-    <p>Quand vous ouvrez, déposez ou collez une image, le navigateur la lit directement depuis votre appareil et la dessine dans une zone de dessin (un « canvas »). Tous les calculs se font là, par votre navigateur. Il n’y a ni serveur qui reçoit l’image, ni compte, ni cookie, ni outil de statistiques, et la page n’utilise aucune bibliothèque externe.</p>
+    <p>Quand vous ouvrez, déposez ou collez une image, le navigateur la lit directement depuis votre appareil et la dessine dans une zone de dessin (un « canvas »). Tous les calculs se font là, par votre navigateur. Il n’y a ni serveur qui reçoit l’image, ni compte, ni cookie, ni outil de statistiques, et la page ne charge aucune ressource venant d’un autre site : tout est servi depuis ce dépôt.</p>
     <p>Vous pouvez le vérifier : ouvrez les outils de développement de votre navigateur (touche F12), onglet « Réseau », puis floutez une image. Aucune requête n’apparaît.</p>
 
     <h3>La pixelisation</h3>
@@ -337,8 +369,17 @@
     <h3>Le flou</h3>
     <p>C’est un flou gaussien, obtenu en brouillant l’image trois fois de suite avec un flou « de boîte » (chaque pixel devient la moyenne de ses voisins). Plus l’intensité est élevée, plus le brouillage s’étend loin.</p>
 
+    <h3>L’aplat de couleur</h3>
+    <p>Pour cacher une information pour de bon, l’aplat recouvre la zone d’une couleur unie (noir par défaut). Contrairement au flou et à la pixelisation, il ne laisse rien à deviner.</p>
+
     <h3>Choisir la zone</h3>
-    <p>L’effet est d’abord calculé sur toute l’image en arrière-plan. Le pinceau, le rectangle, l’ellipse ou le lasso ne font ensuite que révéler cette version floutée à l’endroit choisi. Le reste de l’image n’est pas touché. Chaque action peut être annulée.</p>
+    <p>L’effet est d’abord calculé sur toute l’image en arrière-plan. Le pinceau, le rectangle, l’ellipse ou le lasso ne font ensuite que révéler cette version floutée à l’endroit choisi. Le reste de l’image n’est pas touché. La gomme fait l’inverse : elle remet l’image d’origine là où vous passez. L’option « tout sauf la zone » applique l’effet à l’extérieur de la forme. Chaque action peut être annulée, et le bouton « Voir l’original » permet de comparer avant et après.</p>
+
+    <h3>La détection des visages</h3>
+    <p>Le bouton « Détecter les visages » utilise une petite méthode de détection (pico) qui s’exécute elle aussi dans votre navigateur. Elle repère surtout les visages de face et peut en rater ou se tromper : vérifiez toujours le résultat, et complétez avec le pinceau ou le lasso si besoin.</p>
+
+    <h3>Hors connexion</h3>
+    <p>Après une première visite, le site peut fonctionner sans connexion, et votre navigateur peut vous proposer de l’installer comme une application. Seuls les fichiers du site sont gardés en mémoire, jamais vos images.</p>
 
     <h3>Copier ou télécharger</h3>
     <p>L’image est exportée telle qu’elle apparaît à l’écran, dans sa taille d’origine (réduite seulement au-delà de 16 millions de pixels). Elle est ré-encodée à neuf : les métadonnées de la photo d’origine, comme la position GPS ou le modèle d’appareil, ne sont pas conservées.</p>
@@ -350,6 +391,7 @@
   </div>
 </dialog>
 
+<script src="pico.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -367,6 +409,8 @@
   const bs = $('bs'), bsOut = $('bsOut');
   const brushRow = $('brushRow'), softRow = $('softRow'), applyRow = $('applyRow'), zoomOut = $('zoomOut');
   const soft = $('soft'), softOut = $('softOut');
+  const invRow = $('invRow'), invert = $('invert'), colorRow = $('colorRow'), fillColor = $('fillColor'), amtRow = $('amtRow');
+  const facesBtn = $('facesBtn'), compareBtn = $('compareBtn'), badge = $('badge'), installBtn = $('installBtn');
 
   const MAX_PIXELS = 16e6;
   const TAU = Math.PI * 2;
@@ -382,6 +426,9 @@
   let version = 0, cache = null;
   let undoStack = [], redoStack = [], maxSteps = 20;
   let hover = null, drag = null, stroke = null, lasso = null;
+  let comparing = false, spaceDown = false, pan = null, pinch = null;
+  const pointers = new Map();
+  let faceCascade = null;
   let warmTimer = 0;
 
   /* ---------- Messages ---------- */
@@ -441,7 +488,7 @@
     loaded = true;
     drop.hidden = true;
     wrap.hidden = false;
-    zoom = 1;
+    zoom = 1; fitScale = 0;
     syncUI();
     layout();
     say(msg);
@@ -451,23 +498,31 @@
   /* ---------- Interface ---------- */
   function syncUI() {
     const r = ranges[mode];
-    amt.min = r.min; amt.max = r.max; amt.value = amount[mode];
-    amtOut.textContent = amount[mode] + ' px';
-    amtLabel.textContent = mode === 'pixel' ? 'Taille des pixels' : 'Intensité du flou';
+    if (r) {
+      amt.min = r.min; amt.max = r.max; amt.value = amount[mode];
+      amtOut.textContent = amount[mode] + ' px';
+      amtLabel.textContent = mode === 'pixel' ? 'Taille des pixels' : 'Intensité du flou';
+    }
+    amtRow.hidden = mode === 'fill';
+    colorRow.hidden = mode !== 'fill';
     bs.value = brushSize;
     bsOut.textContent = brushSize + ' px';
     soft.value = softness;
     softOut.textContent = softness + ' %';
-    brushRow.hidden = tool !== 'brush';
-    softRow.hidden = tool !== 'brush';
+    const brushy = tool === 'brush' || tool === 'eraser';
+    brushRow.hidden = !brushy;
+    softRow.hidden = !brushy;
+    invRow.hidden = !(tool === 'rect' || tool === 'ellipse' || tool === 'lasso');
     applyRow.hidden = tool !== 'all';
-    wrap.classList.toggle('brush', tool === 'brush');
+    wrap.classList.toggle('brush', brushy);
     undoBtn.disabled = !undoStack.length;
     redoBtn.disabled = !redoStack.length;
     resetBtn.disabled = !loaded;
     dlBtn.disabled = !loaded;
     copyBtn.disabled = !loaded;
     applyAll.disabled = !loaded;
+    facesBtn.disabled = !loaded;
+    compareBtn.disabled = !loaded;
   }
 
   function layout() {
@@ -475,7 +530,7 @@
     const cs = getComputedStyle(stage);
     const aw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const ah = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    fitScale = Math.max(0.01, Math.min(aw / W, ah / H, 3));
+    if (zoom <= 1 || !fitScale) fitScale = Math.max(0.01, Math.min(aw / W, ah / H, 3));
     const s = fitScale * zoom;
     wrap.style.width = Math.round(W * s) + 'px';
     wrap.style.height = Math.round(H * s) + 'px';
@@ -484,7 +539,28 @@
   }
   new ResizeObserver(layout).observe(stage);
 
-  function zoomBy(f) { zoom = clamp(zoom * f, 0.25, 8); layout(); }
+  // Zoom centré sur un point de l’écran (curseur, doigts ou centre de la zone)
+  function zoomAt(f, cx, cy) {
+    if (!loaded) return;
+    const r0 = wrap.getBoundingClientRect();
+    const fx = (cx - r0.left) / r0.width, fy = (cy - r0.top) / r0.height;
+    const nz = clamp(zoom * f, 0.25, 8);
+    if (nz === zoom) return;
+    zoom = nz;
+    layout();
+    const r1 = wrap.getBoundingClientRect();
+    stage.scrollLeft += r1.left + fx * r1.width - cx;
+    stage.scrollTop += r1.top + fy * r1.height - cy;
+  }
+  function zoomBy(f) {
+    const r = stage.getBoundingClientRect();
+    zoomAt(f, r.left + r.width / 2, r.top + r.height / 2);
+  }
+  stage.addEventListener('wheel', (e) => {
+    if (!loaded) return;
+    e.preventDefault();
+    zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+  }, { passive: false });
 
   function setTool(t) {
     tool = t;
@@ -502,9 +578,11 @@
 
   document.querySelectorAll('input[name="tool"]').forEach((r) =>
     r.addEventListener('change', () => setTool(r.value)));
+  invert.addEventListener('change', () => drawOverlay());
   document.querySelectorAll('input[name="mode"]').forEach((r) =>
     r.addEventListener('change', () => setMode(r.value)));
 
+  fillColor.addEventListener('input', () => warm());
   amt.addEventListener('input', () => {
     amount[mode] = +amt.value;
     amtOut.textContent = amount[mode] + ' px';
@@ -624,13 +702,18 @@
   }
 
   function getEffect() {
-    const key = version + '|' + mode + '|' + amount[mode];
+    const key = version + '|' + mode + '|' + (mode === 'fill' ? fillColor.value : amount[mode]);
     if (cache && cache.key === key) return cache;
     const src = ctx.getImageData(0, 0, W, H);
-    const res = mode === 'pixel' ? pixelate(src, amount.pixel) : gaussBlur(src, amount.blur);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
-    c.getContext('2d').putImageData(res, 0, 0);
+    const cc = c.getContext('2d');
+    if (mode === 'fill') {
+      cc.fillStyle = fillColor.value;
+      cc.fillRect(0, 0, W, H);
+    } else {
+      cc.putImageData(mode === 'pixel' ? pixelate(src, amount.pixel) : gaussBlur(src, amount.blur), 0, 0);
+    }
     cache = { key, src, effect: c };
     return cache;
   }
@@ -675,7 +758,7 @@
   resetBtn.addEventListener('click', resetToOriginal);
 
   /* ---------- Application des effets ---------- */
-  async function applyShape(pathFn) {
+  async function applyShape(pathFn, evenodd) {
     if (busy || !loaded) return;
     setBusy(true);
     await nextFrame();
@@ -685,7 +768,7 @@
       ctx.save();
       ctx.beginPath();
       pathFn(ctx);
-      ctx.clip();
+      if (evenodd) ctx.clip('evenodd'); else ctx.clip();
       ctx.drawImage(c.effect, 0, 0);
       ctx.restore();
       version++;
@@ -710,7 +793,8 @@
   const clampPt = (p) => ({ x: clamp(p.x, 0, W), y: clamp(p.y, 0, H) });
 
   function brushStart(p) {
-    const c = getEffect();
+    // La gomme « peint » avec l’image d’origine ; les autres outils avec l’effet choisi.
+    const c = tool === 'eraser' ? { src: ctx.getImageData(0, 0, W, H), effect: originalCanvas } : getEffect();
     pushUndo(c.src);
     mctx.clearRect(0, 0, W, H);
     bctx.clearRect(0, 0, W, H);
@@ -785,20 +869,66 @@
     for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
     c.closePath();
   }
+  // Annule le geste en cours (par exemple quand un deuxième doigt se pose)
+  function cancelInteraction() {
+    if (stroke) { ctx.putImageData(stroke.c.src, 0, 0); undoStack.pop(); stroke = null; syncUI(); }
+    drag = null; lasso = null;
+    drawOverlay();
+  }
+  function capture(el, id) { try { el.setPointerCapture(id); } catch (err) { /* ignoré */ } }
+  function touchPair() { return [...pointers.values()]; }
+  function startPinch() {
+    const [a, b] = touchPair();
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
 
   wrap.addEventListener('pointerdown', (e) => {
-    if (!loaded || busy || e.button > 0) return;
+    if (!loaded || busy || comparing) return;
+    if (e.pointerType === 'touch') {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        cancelInteraction(); startPinch();
+        capture(wrap, e.pointerId); e.preventDefault();
+        return;
+      }
+      if (pointers.size > 2) return;
+    }
+    if (e.button === 1 || (spaceDown && e.button === 0)) {
+      e.preventDefault();
+      capture(wrap, e.pointerId);
+      pan = { x: e.clientX, y: e.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
+      wrap.classList.add('panning');
+      return;
+    }
+    if (e.button > 0) return;
     e.preventDefault();
-    wrap.setPointerCapture(e.pointerId);
+    capture(wrap, e.pointerId);
     const p = toImg(e);
     hover = p;
-    if (tool === 'brush') brushStart(p);
+    if (tool === 'brush' || tool === 'eraser') brushStart(p);
     else if (tool === 'rect' || tool === 'ellipse') { const q = clampPt(p); drag = { a: q, b: q }; }
     else if (tool === 'lasso') lasso = { pts: [clampPt(p)] };
     drawOverlay();
   });
   wrap.addEventListener('pointermove', (e) => {
     if (!loaded) return;
+    if (pointers.has(e.pointerId)) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pointers.size === 2) {
+        const [a, b] = touchPair();
+        const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        zoomAt(d / pinch.d, mx, my);
+        stage.scrollLeft -= mx - pinch.mx;
+        stage.scrollTop -= my - pinch.my;
+        pinch = { d, mx, my };
+        return;
+      }
+    }
+    if (pan) {
+      stage.scrollLeft = pan.sl - (e.clientX - pan.x);
+      stage.scrollTop = pan.st - (e.clientY - pan.y);
+      return;
+    }
     const p = toImg(e);
     hover = p;
     if (stroke) { paintSeg(stroke.last, p); stroke.last = p; }
@@ -810,17 +940,23 @@
     drawOverlay();
   });
   function endPointer(e, cancelled) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pan) { pan = null; wrap.classList.remove('panning'); return; }
+    const inv = invert.checked;
     if (stroke) brushEnd();
     else if (drag) {
       const d = drag; drag = null;
       const r = dragRect(d), t = tool;
-      if (!cancelled && r.w > 2 && r.h > 2) applyShape((c) => shapePath(c, t, r));
+      if (!cancelled && r.w > 2 && r.h > 2) {
+        applyShape((c) => { if (inv) c.rect(0, 0, W, H); shapePath(c, t, r); }, inv);
+      }
     } else if (lasso) {
       const pts = lasso.pts; lasso = null;
       if (!cancelled && pts.length >= 3) {
         const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
         const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
-        if (bw > 2 && bh > 2) applyShape((c) => lassoPath(c, pts));
+        if (bw > 2 && bh > 2) applyShape((c) => { if (inv) c.rect(0, 0, W, H); lassoPath(c, pts); }, inv);
       }
     }
     if (e.pointerType !== 'mouse') hover = null;
@@ -832,15 +968,33 @@
     if (!stroke && !drag && !lasso) { hover = null; drawOverlay(); }
   });
 
+  /* ---------- Voir l’original (maintenir) ---------- */
+  function setCompare(v) {
+    if (!loaded || comparing === v) return;
+    if (v && (stroke || drag || lasso || busy)) return;
+    comparing = v;
+    badge.hidden = !v;
+    drawOverlay();
+  }
+  compareBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    capture(compareBtn, e.pointerId);
+    setCompare(true);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) =>
+    compareBtn.addEventListener(n, () => setCompare(false)));
+  compareBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
   function drawOverlay() {
     octx.clearRect(0, 0, W, H);
     if (!loaded) return;
+    if (comparing) { octx.drawImage(originalCanvas, 0, 0); return; }
     const s = screenScale();
     const outline = (build) => {
       octx.lineWidth = 3 * s; octx.strokeStyle = '#ffffff'; build(); octx.stroke();
       octx.lineWidth = 1.25 * s; octx.strokeStyle = '#12263a'; build(); octx.stroke();
     };
-    if (tool === 'brush' && hover) {
+    if ((tool === 'brush' || tool === 'eraser') && hover && !spaceDown && !pan) {
       const r = (brushSize * s) / 2, hard = 1 - softness / 100;
       outline(() => { octx.beginPath(); octx.arc(hover.x, hover.y, r, 0, TAU); });
       if (hard < 0.99) {
@@ -852,15 +1006,15 @@
     }
     if (drag) {
       const r = dragRect(drag);
-      octx.beginPath(); shapePath(octx, tool, r);
-      octx.fillStyle = 'rgba(36, 71, 245, 0.16)'; octx.fill();
+      octx.beginPath(); if (invert.checked) octx.rect(0, 0, W, H); shapePath(octx, tool, r);
+      octx.fillStyle = 'rgba(36, 71, 245, 0.16)'; octx.fill(invert.checked ? 'evenodd' : 'nonzero');
       octx.setLineDash([6 * s, 4 * s]);
       outline(() => { octx.beginPath(); shapePath(octx, tool, r); });
       octx.setLineDash([]);
     }
     if (lasso && lasso.pts.length > 1) {
-      octx.beginPath(); lassoPath(octx, lasso.pts);
-      octx.fillStyle = 'rgba(36, 71, 245, 0.16)'; octx.fill();
+      octx.beginPath(); if (invert.checked) octx.rect(0, 0, W, H); lassoPath(octx, lasso.pts);
+      octx.fillStyle = 'rgba(36, 71, 245, 0.16)'; octx.fill(invert.checked ? 'evenodd' : 'nonzero');
       octx.setLineDash([6 * s, 4 * s]);
       outline(() => { octx.beginPath(); lassoPath(octx, lasso.pts); });
       octx.setLineDash([]);
@@ -932,6 +1086,54 @@
   }
   copyBtn.addEventListener('click', copyImage);
 
+  /* ---------- Détection des visages (pico.js, en local) ---------- */
+  async function loadCascade() {
+    if (faceCascade) return faceCascade;
+    const res = await fetch('facefinder.bin');
+    if (!res.ok) throw new Error('fichier facefinder.bin introuvable');
+    faceCascade = pico.unpack_cascade(new Uint8Array(await res.arrayBuffer()));
+    return faceCascade;
+  }
+  async function detectFaces() {
+    if (!loaded || busy) return;
+    if (typeof pico === 'undefined') { say('Le détecteur de visages (pico.js) n’a pas pu être chargé.', true); return; }
+    setBusy(true);
+    await nextFrame();
+    let faces = [];
+    try {
+      const classify = await loadCascade();
+      const k = Math.min(1, 1600 / Math.max(W, H));
+      const dw = Math.max(1, Math.round(W * k)), dh = Math.max(1, Math.round(H * k));
+      const t = document.createElement('canvas');
+      t.width = dw; t.height = dh;
+      const tc = t.getContext('2d');
+      tc.drawImage(cv, 0, 0, dw, dh);
+      const rgba = tc.getImageData(0, 0, dw, dh).data;
+      const gray = new Uint8Array(dw * dh);
+      for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (2 * rgba[j] + 7 * rgba[j + 1] + rgba[j + 2]) / 10;
+      let dets = pico.run_cascade({ pixels: gray, nrows: dh, ncols: dw, ldim: dw }, classify,
+        { shiftfactor: 0.1, minsize: 20, maxsize: 1000, scalefactor: 1.1 });
+      dets = pico.cluster_detections(dets, 0.2).filter((d) => d[3] >= 5);
+      faces = dets.map((d) => ({ x: d[1] / k, y: d[0] / k, s: d[2] / k }));
+    } catch (err) {
+      setBusy(false);
+      say('Détection impossible : ' + err.message, true);
+      return;
+    }
+    setBusy(false);
+    if (!faces.length) { say('Aucun visage détecté. Essayez le pinceau ou le lasso.'); return; }
+    await applyShape((c) => {
+      for (const f of faces) {
+        const rx = f.s * 0.7, ry = f.s * 0.85;
+        c.moveTo(f.x + rx, f.y);
+        c.ellipse(f.x, f.y, rx, ry, 0, 0, TAU);
+      }
+    });
+    say(faces.length + (faces.length > 1 ? ' visages détectés' : ' visage détecté') +
+      ' et traités. Vérifiez le résultat : la détection n’est pas parfaite.');
+  }
+  facesBtn.addEventListener('click', detectFaces);
+
   /* ---------- Zoom et clavier ---------- */
   $('zoomInBtn').addEventListener('click', () => zoomBy(1.25));
   $('zoomOutBtn').addEventListener('click', () => zoomBy(0.8));
@@ -939,6 +1141,11 @@
 
   document.addEventListener('keydown', (e) => {
     if (how.open) return;
+    if (e.code === 'Space' && loaded && (e.target === document.body || wrap.contains(e.target))) {
+      e.preventDefault();
+      if (!spaceDown) { spaceDown = true; wrap.classList.add('pan'); drawOverlay(); }
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -950,6 +1157,8 @@
     else if (k === 'r') setTool('rect');
     else if (k === 'e') setTool('ellipse');
     else if (k === 'l') setTool('lasso');
+    else if (k === 'g') setTool('eraser');
+    else if (k === 'o') { if (!e.repeat) setCompare(true); }
     else if (k === 't') setTool('all');
     else if (e.key === '[') { brushSize = clamp(brushSize - 10, 4, 300); syncUI(); drawOverlay(); }
     else if (e.key === ']') { brushSize = clamp(brushSize + 10, 4, 300); syncUI(); drawOverlay(); }
@@ -971,6 +1180,31 @@
     const repoLink = $('repoLink');
     repoLink.href = REPO_URL; repoLink.hidden = false;
     $('howRepoLink').href = REPO_URL; $('howRepo').hidden = false;
+  }
+
+  document.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') { spaceDown = false; wrap.classList.remove('pan'); drawOverlay(); }
+    if (e.key.toLowerCase() === 'o') setCompare(false);
+  });
+  window.addEventListener('blur', () => { spaceDown = false; wrap.classList.remove('pan'); setCompare(false); });
+
+  /* ---------- Installation et mode hors connexion ---------- */
+  let deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    installBtn.hidden = false;
+  });
+  installBtn.addEventListener('click', async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch (err) { /* ignoré */ }
+    deferredInstall = null;
+    installBtn.hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { installBtn.hidden = true; });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* ignoré */ });
   }
 
   /* ---------- Illustration de l’écran d’accueil ---------- */
