@@ -349,6 +349,8 @@
 <footer class="foot">
   <button class="linklike" id="howBtn" type="button">Comment ça marche</button>
   <a id="repoLink" href="#" target="_blank" rel="noopener" hidden>Code source sur GitHub</a>
+  <a id="reportLink" href="#" target="_blank" rel="noopener" hidden>Signaler un problème</a>
+  <a id="mailLink" href="#" hidden>Écrire par e-mail</a>
   <button class="linklike" id="installBtn" type="button" hidden>Installer l’application</button>
   <span>Vos images ne quittent jamais votre appareil.</span>
 </footer>
@@ -380,6 +382,9 @@
 
     <h3>Hors connexion</h3>
     <p>Après une première visite, le site peut fonctionner sans connexion, et votre navigateur peut vous proposer de l’installer comme une application. Seuls les fichiers du site sont gardés en mémoire, jamais vos images.</p>
+
+    <h3>Signaler un problème</h3>
+    <p>Quelque chose ne marche pas ? Utilisez le lien « Signaler un problème » en bas de page : il ouvre un formulaire sur GitHub (un compte GitHub gratuit est nécessaire). Décrivez ce qui s’est passé et indiquez votre navigateur. N’envoyez pas d’image personnelle ou sensible.</p>
 
     <h3>Copier ou télécharger</h3>
     <p>L’image est exportée telle qu’elle apparaît à l’écran, dans sa taille d’origine (réduite seulement au-delà de 16 millions de pixels). Elle est ré-encodée à neuf : les métadonnées de la photo d’origine, comme la position GPS ou le modèle d’appareil, ne sont pas conservées.</p>
@@ -1176,10 +1181,26 @@
   $('howBtn').addEventListener('click', () => how.showModal());
   $('howClose').addEventListener('click', () => how.close());
   how.addEventListener('click', (e) => { if (e.target === how) how.close(); });
+  // Adresse e-mail facultative : si vous la renseignez, un lien « Écrire par e-mail » apparaît.
+  const CONTACT_EMAIL = '';
+
   if (REPO_URL) {
     const repoLink = $('repoLink');
     repoLink.href = REPO_URL; repoLink.hidden = false;
     $('howRepoLink').href = REPO_URL; $('howRepo').hidden = false;
+    // Ouvre un nouveau signalement GitHub avec un modèle à remplir (rien n’est ajouté automatiquement).
+    const body = '**Ce qui ne va pas**\n\n\n**Ce que j’attendais**\n\n\n' +
+      '**Navigateur et appareil** (par exemple Chrome sur Windows, Safari sur iPhone)\n\n\n' +
+      '_Merci de ne pas joindre d’image personnelle ou sensible._';
+    const report = $('reportLink');
+    report.href = REPO_URL.replace(/\/$/, '') + '/issues/new?title=' + encodeURIComponent('Problème : ') +
+      '&body=' + encodeURIComponent(body);
+    report.hidden = false;
+  }
+  if (CONTACT_EMAIL) {
+    const mail = $('mailLink');
+    mail.href = 'mailto:' + CONTACT_EMAIL + '?subject=' + encodeURIComponent('Problème sur le Flouteur d’image');
+    mail.hidden = false;
   }
 
   document.addEventListener('keyup', (e) => {
