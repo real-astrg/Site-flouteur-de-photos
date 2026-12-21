@@ -86,6 +86,16 @@ Le lien « Code source sur GitHub » affiché en bas de page et dans la fenêtre
 const REPO_URL = 'https://github.com/votre-compte/votre-depot';
 ```
 
+### Recevoir les signalements de problèmes
+
+Le lien « Signaler un problème » en bas de page ouvre un nouveau signalement (une « issue ») sur le dépôt, avec un modèle à remplir. Il faut que l’onglet **Issues** soit activé : dans le dépôt, **Settings → General → Features**, case « Issues ». Les visiteurs ont besoin d’un compte GitHub gratuit.
+
+Pour ajouter aussi un contact par e-mail, renseignez la constante `CONTACT_EMAIL` dans `index.html` (vide par défaut, donc aucun lien affiché) :
+
+```js
+const CONTACT_EMAIL = 'vous@exemple.fr';
+```
+
 ### Installer l’application
 
 Sur Chrome, Edge et Android, un bouton « Installer l’application » apparaît en bas de page. Sur iPhone et iPad, utilisez le bouton de partage de Safari puis « Sur l’écran d’accueil ».
